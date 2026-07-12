@@ -1,0 +1,19 @@
+{
+  "description": "Sample invoice texts for local testing. The grader uses DIFFERENT hidden invoices.",
+  "output_schema": {
+    "invoice_no": "string (null if not found)",
+    "date": "string YYYY-MM-DD (null if not found)",
+    "vendor": "string (null if not found)",
+    "amount": "number — subtotal before tax (null if not found)",
+    "tax": "number — tax amount (null if not found)",
+    "currency": "string e.g. INR, USD (null if not found)"
+  },
+  "samples": [
+    {
+      "invoice_text": "COMMERCIAL INVOICE\nInvoice #: 2026-MKT-009\nDate: April 3, 2026\nSeller: Bright Displays Ltd\n\nDescription: LED Monitor 27\" (qty 5) @ USD 320 each\nSubtotal: USD 1,600.00\nVAT (10%): USD 160.00\nGrand Total: USD 1,760.00"
+    },
+    {
+      "invoice_text": "NovaSoft Solutions — Tax Invoice\nRef: NS/2026/778\nIssued: 2026-01-22\nClient: DataFlow Analytics\n\nService: API Integration & Consulting — 40 hrs @ Rs. 3,500/hr\nSubtotal: Rs. 1,40,000.00\nIGST (18%): Rs. 25,200.00\nTotal Due: Rs. 1,65,200.00\nCurrency: INR"
+    }
+  ]
+}
