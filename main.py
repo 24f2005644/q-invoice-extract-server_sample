@@ -149,10 +149,14 @@ async def extract_invoice(payload: InvoiceRequest):
     extracted_data = {}
     
     if aipipe_token:
-        # Call AIPipe proxy
+        # Clean token (remove "Bearer " prefix if accidentally added in environment variables)
+        token_value = aipipe_token.strip()
+        if token_value.lower().startswith("bearer "):
+            token_value = token_value[7:].strip()
+            
         url = "https://aipipe.org/openai/v1/chat/completions"
         headers = {
-            "Authorization": f"Bearer {aipipe_token}",
+            "Authorization": f"Bearer {token_value}",
             "Content-Type": "application/json"
         }
         request_payload = {
@@ -162,10 +166,12 @@ async def extract_invoice(payload: InvoiceRequest):
             "temperature": 0.0
         }
         try:
+            print(f"Calling AIPipe with URL: {url}")
             async with httpx.AsyncClient() as client:
                 response = await client.post(url, json=request_payload, headers=headers, timeout=30.0)
                 
             if response.status_code != 200:
+                print(f"AIPipe error: Status {response.status_code}, Body: {response.text}")
                 raise HTTPException(
                     status_code=502,
                     detail=f"AIPipe API returned status {response.status_code}: {response.text}"
@@ -175,6 +181,7 @@ async def extract_invoice(payload: InvoiceRequest):
             raw_json_str = response_json["choices"][0]["message"]["content"]
             extracted_data = json.loads(raw_json_str)
         except Exception as e:
+            print(f"Exception during AIPipe call: {str(e)}")
             if isinstance(e, HTTPException):
                 raise e
             raise HTTPException(status_code=502, detail=f"AIPipe request failed: {str(e)}")
@@ -207,10 +214,12 @@ async def extract_invoice(payload: InvoiceRequest):
             }
         }
         try:
+            print("Calling Gemini API...")
             async with httpx.AsyncClient() as client:
                 response = await client.post(url, json=request_payload, timeout=30.0)
                 
             if response.status_code != 200:
+                print(f"Gemini API error: Status {response.status_code}, Body: {response.text}")
                 raise HTTPException(
                     status_code=502,
                     detail=f"Gemini API returned status {response.status_code}: {response.text}"
@@ -219,15 +228,18 @@ async def extract_invoice(payload: InvoiceRequest):
             response_json = response.json()
             candidates = response_json.get("candidates", [])
             if not candidates:
+                print("Gemini response missing candidates list.")
                 raise HTTPException(status_code=502, detail="No completion choices returned by Gemini.")
                 
             content_parts = candidates[0].get("content", {}).get("parts", [])
             if not content_parts:
+                print("Gemini response candidate missing content parts.")
                 raise HTTPException(status_code=502, detail="No content parts returned by Gemini.")
                 
             raw_json_str = content_parts[0].get("text", "{}")
             extracted_data = json.loads(raw_json_str)
         except Exception as e:
+            print(f"Exception during Gemini API call: {str(e)}")
             if isinstance(e, HTTPException):
                 raise e
             raise HTTPException(status_code=502, detail=f"Gemini API request failed: {str(e)}")
@@ -236,8 +248,10 @@ async def extract_invoice(payload: InvoiceRequest):
         # Attempt fallback for sample tests if no API key is provided
         mocked_data = mock_extraction_fallback(invoice_text)
         if mocked_data:
+            print("Mock fallback matched and returned data.")
             return InvoiceResponse(**mocked_data)
             
+        print("No API credentials found and no mock fallback matches.")
         raise HTTPException(
             status_code=500,
             detail="No API credentials configured. Please set AIPIPE_TOKEN or GEMINI_API_KEY."
@@ -254,6 +268,7 @@ async def extract_invoice(payload: InvoiceRequest):
             currency=extracted_data.get("currency") or None
         )
     except Exception as e:
+        print(f"Exception during post-processing: {str(e)}")
         raise HTTPException(
             status_code=500,
             detail=f"Internal Server Error in post-processing: {str(e)}"
