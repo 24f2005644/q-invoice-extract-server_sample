@@ -154,94 +154,45 @@ async def extract_invoice(payload: InvoiceRequest):
         if token_value.lower().startswith("bearer "):
             token_value = token_value[7:].strip()
             
-        url = "https://aipipe.org/openai/v1/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {token_value}",
-            "Content-Type": "application/json"
-        }
-        request_payload = {
-            "model": "gpt-4o-mini",
-            "messages": [{"role": "user", "content": prompt_instruction}],
-            "response_format": {"type": "json_object"},
-            "temperature": 0.0
-        }
+        from openai import OpenAI
         try:
-            print(f"Calling AIPipe with URL: {url}")
-            async with httpx.AsyncClient() as client:
-                response = await client.post(url, json=request_payload, headers=headers, timeout=30.0)
-                
-            if response.status_code != 200:
-                print(f"AIPipe error: Status {response.status_code}, Body: {response.text}")
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"AIPipe API returned status {response.status_code}: {response.text}"
-                )
-                
-            response_json = response.json()
-            raw_json_str = response_json["choices"][0]["message"]["content"]
+            print("Calling AIPipe using official openai client...")
+            client = OpenAI(
+                base_url="https://aipipe.org/openai/v1",
+                api_key=token_value
+            )
+            response = client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": prompt_instruction}],
+                response_format={"type": "json_object"},
+                temperature=0.0
+            )
+            raw_json_str = response.choices[0].message.content or "{}"
             extracted_data = json.loads(raw_json_str)
         except Exception as e:
             print(f"Exception during AIPipe call: {str(e)}")
-            if isinstance(e, HTTPException):
-                raise e
             raise HTTPException(status_code=502, detail=f"AIPipe request failed: {str(e)}")
             
     elif gemini_api_key:
-        # Call Gemini API (We use gemini-1.5-flash as it is fast, cheap, and supports structured JSON outputs)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={gemini_api_key}"
-        request_payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": prompt_instruction}
-                    ]
-                }
-            ],
-            "generationConfig": {
-                "responseMimeType": "application/json",
-                "responseSchema": {
-                    "type": "object",
-                    "properties": {
-                        "invoice_no": {"type": "string"},
-                        "date": {"type": "string"},
-                        "vendor": {"type": "string"},
-                        "amount": {"type": "number"},
-                        "tax": {"type": "number"},
-                        "currency": {"type": "string"}
-                    },
-                    "required": ["invoice_no", "date", "vendor", "amount", "tax", "currency"]
-                }
-            }
-        }
+        from google import genai
+        from google.genai import types
         try:
-            print("Calling Gemini API...")
-            async with httpx.AsyncClient() as client:
-                response = await client.post(url, json=request_payload, timeout=30.0)
-                
-            if response.status_code != 200:
-                print(f"Gemini API error: Status {response.status_code}, Body: {response.text}")
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"Gemini API returned status {response.status_code}: {response.text}"
-                )
-                
-            response_json = response.json()
-            candidates = response_json.get("candidates", [])
-            if not candidates:
-                print("Gemini response missing candidates list.")
-                raise HTTPException(status_code=502, detail="No completion choices returned by Gemini.")
-                
-            content_parts = candidates[0].get("content", {}).get("parts", [])
-            if not content_parts:
-                print("Gemini response candidate missing content parts.")
-                raise HTTPException(status_code=502, detail="No content parts returned by Gemini.")
-                
-            raw_json_str = content_parts[0].get("text", "{}")
-            extracted_data = json.loads(raw_json_str)
+            print("Calling Gemini API using official google-genai client...")
+            client = genai.Client(api_key=gemini_api_key)
+            
+            # Use InvoiceResponse schema directly for structured output
+            response = client.models.generate_content(
+                model='gemini-2.5-flash',
+                contents=prompt_instruction,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=InvoiceResponse,
+                    temperature=0.0,
+                ),
+            )
+            extracted_data = json.loads(response.text)
         except Exception as e:
             print(f"Exception during Gemini API call: {str(e)}")
-            if isinstance(e, HTTPException):
-                raise e
             raise HTTPException(status_code=502, detail=f"Gemini API request failed: {str(e)}")
             
     else:
